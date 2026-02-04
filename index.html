@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Midland County Oil & Gas Production</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js'></script>
+    <link href='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css' rel='stylesheet' />
+    <style>
+        body { margin: 0; padding: 0; font-family: Arial, sans-serif; }
+        #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+        
+        .info-panel {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: white;
+            padding: 15px;
+            border-radius: 5px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            max-width: 350px;
+            z-index: 1;
+        }
+        
+        .info-panel h2 {
+            margin: 0 0 10px 0;
+            font-size: 18px;
+            color: #333;
+        }
+        
+        .info-panel table {
+            width: 100%;
+            font-size: 12px;
+            border-collapse: collapse;
+        }
+        
+        .info-panel td {
+            padding: 4px 0;
+        }
+        
+        .info-panel td:first-child {
+            font-weight: bold;
+            width: 40%;
+        }
+        
+        .legend {
+            position: absolute;
+            bottom: 30px;
+            right: 10px;
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            font-size: 11px;
+            z-index: 1;
+        }
+        
+        .legend h4 {
+            margin: 0 0 8px 0;
+            font-size: 12px;
+        }
+        
+        .legend-item {
+            margin: 4px 0;
+        }
+        
+        .legend-color {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            margin-right: 5px;
+            vertical-align: middle;
+            border: 1px solid #666;
+        }
+        
+        .layer-control {
+            position: absolute;
+            top: 110px;
+            right: 10px;
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            font-size: 12px;
+            z-index: 1;
+        }
+        
+        .layer-control h4 {
+            margin: 0 0 8px 0;
+            font-size: 13px;
+            font-weight: bold;
+        }
+        
+        .layer-control label {
+            display: block;
+            margin: 5px 0;
+            cursor: pointer;
+        }
+        
+        .layer-control select {
+            width: 100%;
+            padding: 5px;
+            margin-top: 5px;
+            border-radius: 3px;
+            border: 1px solid #ccc;
+            font-size: 11px;
+        }
+        
+        .control-section {
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .control-section:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    
+    <div class="info-panel">
+        <h2>Midland County Oil & Gas</h2>
+        <hr>
+        <table>
+            <tr><td>Leases:</td><td>11,364</td></tr>
+            <tr><td>Sections:</td><td>1,186</td></tr>
+            <tr><td>Parcels:</td><td>2,000 (largest)</td></tr>
+        </table>
+    </div>
+    
+    <div class="layer-control">
+        <div class="control-section">
+            <h4>Basemap</h4>
+            <select id="basemap-selector">
+                <option value="osm" selected>OpenStreetMap</option>
+                <option value="imagery">Satellite Imagery</option>
+            </select>
+        </div>
+        
+        <div class="control-section">
+            <h4>Data Layers</h4>
+            <label><input type="checkbox" id="toggle-sections"> Section Boundaries</label>
+            <label><input type="checkbox" id="toggle-parcels" checked> BLM Parcels</label>
+            <label><input type="checkbox" id="toggle-leases" checked> Production Leases</label>
+        </div>
+    </div>
+    
+    <div class="legend">
+        <h4>Production (BOE)</h4>
+        <div class="legend-item">
+            <span class="legend-color" style="background: #800026;"></span> > 5M
+        </div>
+        <div class="legend-item">
+            <span class="legend-color" style="background: #bd0026;"></span> > 1M
+        </div>
+        <div class="legend-item">
+            <span class="legend-color" style="background: #fc4e2a;"></span> > 500k
+        </div>
+        <div class="legend-item">
+            <span class="legend-color" style="background: #feb24c;"></span> > 100k
+        </div>
+        <div class="legend-item">
+            <span class="legend-color" style="background: #fed976;"></span> < 100k
+        </div>
+    </div>
+
+    <script>
+        const map = new maplibregl.Map({
+            container: 'map',
+            style: {
+                version: 8,
+                sources: {
+                    'osm': {
+                        type: 'raster',
+                        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+                        tileSize: 256,
+                        attribution: '&copy; OpenStreetMap contributors'
+                    },
+                    'esri-imagery': {
+                        type: 'raster',
+                        tiles: [
+                            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+                        ],
+                        tileSize: 256,
+                        attribution: 'Esri, Maxar, Earthstar Geographics'
+                    },
+                    'esri-labels': {
+                        type: 'raster',
+                        tiles: [
+                            'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
+                        ],
+                        tileSize: 256
+                    }
+                },
+                layers: [
+                    {
+                        id: 'osm-base',
+                        type: 'raster',
+                        source: 'osm'
+                    },
+                    {
+                        id: 'imagery-base',
+                        type: 'raster',
+                        source: 'esri-imagery',
+                        layout: { 'visibility': 'none' }
+                    },
+                    {
+                        id: 'imagery-labels',
+                        type: 'raster',
+                        source: 'esri-labels',
+                        layout: { 'visibility': 'none' }
+                    }
+                ]
+            },
+            center: [-102.08, 31.95],
+            zoom: 10
+        });
+
+        map.addControl(new maplibregl.NavigationControl());
+
+        // Load GeoJSON data
+        map.on('load', async () => {
+            console.log('Loading GeoJSON data...');
+            
+            // Load sections
+            const sectionsData = await fetch('data/geojson/sections.geojson').then(r => r.json());
+            map.addSource('sections', { type: 'geojson', data: sectionsData });
+            
+            map.addLayer({
+                id: 'sections-fill',
+                type: 'fill',
+                source: 'sections',
+                layout: { 'visibility': 'none' },
+                paint: {
+                    'fill-color': 'rgba(0, 0, 0, 0)',
+                    'fill-outline-color': 'rgba(0, 0, 0, 0.5)'
+                }
+            });
+
+            map.addLayer({
+                id: 'sections-line',
+                type: 'line',
+                source: 'sections',
+                layout: { 'visibility': 'none' },
+                paint: {
+                    'line-color': '#000000',
+                    'line-width': 1.5,
+                    'line-opacity': 0.8
+                }
+            });
+
+            // Load parcels
+            const parcelsData = await fetch('data/geojson/parcels.geojson').then(r => r.json());
+            map.addSource('parcels', { type: 'geojson', data: parcelsData });
+            
+            map.addLayer({
+                id: 'parcels-fill',
+                type: 'fill',
+                source: 'parcels',
+                layout: { 'visibility': 'visible' },
+                paint: {
+                    'fill-color': 'rgba(0, 200, 255, 0.15)',
+                    'fill-outline-color': 'rgba(0, 180, 255, 0.8)'
+                }
+            });
+
+            map.addLayer({
+                id: 'parcels-line',
+                type: 'line',
+                source: 'parcels',
+                layout: { 'visibility': 'visible' },
+                paint: {
+                    'line-color': '#00b4d8',
+                    'line-width': 1
+                }
+            });
+
+            // Load leases
+            const leasesData = await fetch('data/geojson/leases.geojson').then(r => r.json());
+            map.addSource('leases', { type: 'geojson', data: leasesData });
+            
+            map.addLayer({
+                id: 'leases-circles',
+                type: 'circle',
+                source: 'leases',
+                paint: {
+                    'circle-radius': [
+                        'interpolate', ['linear'], ['get', 'total_boe'],
+                        0, 3,
+                        100000, 5,
+                        500000, 7,
+                        1000000, 10,
+                        5000000, 15
+                    ],
+                    'circle-color': [
+                        'step', ['get', 'total_boe'],
+                        '#fed976', 100000,
+                        '#feb24c', 500000,
+                        '#fc4e2a', 1000000,
+                        '#bd0026', 5000000,
+                        '#800026'
+                    ],
+                    'circle-opacity': 0.8,
+                    'circle-stroke-width': 2,
+                    'circle-stroke-color': '#fff'
+                }
+            });
+
+            console.log('All data loaded!');
+
+            // Basemap switcher
+            document.getElementById('basemap-selector').addEventListener('change', (e) => {
+                const basemap = e.target.value;
+                if (basemap === 'osm') {
+                    map.setLayoutProperty('osm-base', 'visibility', 'visible');
+                    map.setLayoutProperty('imagery-base', 'visibility', 'none');
+                    map.setLayoutProperty('imagery-labels', 'visibility', 'none');
+                } else {
+                    map.setLayoutProperty('osm-base', 'visibility', 'none');
+                    map.setLayoutProperty('imagery-base', 'visibility', 'visible');
+                    map.setLayoutProperty('imagery-labels', 'visibility', 'visible');
+                }
+            });
+
+            // Hover for leases
+            let leasePopup = null;
+            
+            map.on('mousemove', 'leases-circles', (e) => {
+                map.getCanvas().style.cursor = 'pointer';
+                const props = e.features[0].properties;
+                
+                if (leasePopup) leasePopup.remove();
+                
+                leasePopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false })
+                    .setLngLat(e.lngLat)
+                    .setHTML(`
+                        <div style="font-family: Arial; min-width: 200px;">
+                            <h3 style="margin: 0 0 8px 0; font-size: 14px;">${props.lease_name}</h3>
+                            <hr style="margin: 5px 0;">
+                            <table style="width: 100%; font-size: 11px;">
+                                <tr><td><b>Operator:</b></td><td>${props.operator}</td></tr>
+                                <tr><td><b>Field:</b></td><td>${props.field}</td></tr>
+                                <tr><td><b>Wells:</b></td><td>${props.well_count} (${props.active_wells} active)</td></tr>
+                            </table>
+                            <hr style="margin: 5px 0;">
+                            <table style="width: 100%; font-size: 11px;">
+                                <tr><td><b>Total Oil:</b></td><td>${Number(props.total_oil).toLocaleString()} BBL</td></tr>
+                                <tr><td><b>Total Gas:</b></td><td>${Number(props.total_gas).toLocaleString()} MCF</td></tr>
+                                <tr><td><b>Total BOE:</b></td><td><b>${Number(props.total_boe).toLocaleString()}</b></td></tr>
+                            </table>
+                            <hr style="margin: 5px 0;">
+                            <div style="font-size: 10px; color: #666;">
+                                ${props.months_prod} months producing
+                            </div>
+                        </div>
+                    `)
+                    .addTo(map);
+            });
+            
+            map.on('mouseleave', 'leases-circles', () => {
+                map.getCanvas().style.cursor = '';
+                if (leasePopup) {
+                    leasePopup.remove();
+                    leasePopup = null;
+                }
+            });
+
+            // Click for parcels
+            map.on('click', 'parcels-fill', (e) => {
+                const props = e.features[0].properties;
+                new maplibregl.Popup()
+                    .setLngLat(e.lngLat)
+                    .setHTML(`
+                        <div style="font-family: Arial; min-width: 180px;">
+                            <h4 style="margin: 0 0 8px 0; font-size: 13px;">Parcel ${props.parcel_id}</h4>
+                            <hr style="margin: 5px 0;">
+                            <table style="width: 100%; font-size: 11px;">
+                                <tr><td><b>Address:</b></td><td>${props.address}</td></tr>
+                                <tr><td><b>Acres:</b></td><td>${Number(props.acres).toFixed(2)}</td></tr>
+                                <tr><td><b>Land Use:</b></td><td>${props.land_use}</td></tr>
+                            </table>
+                        </div>
+                    `)
+                    .addTo(map);
+            });
+
+            map.on('mouseenter', 'parcels-fill', () => {
+                map.getCanvas().style.cursor = 'pointer';
+            });
+
+            map.on('mouseleave', 'parcels-fill', () => {
+                map.getCanvas().style.cursor = '';
+            });
+
+            // Click for sections
+            map.on('click', 'sections-fill', (e) => {
+                const props = e.features[0].properties;
+                new maplibregl.Popup()
+                    .setLngLat(e.lngLat)
+                    .setHTML(`
+                        <div style="font-family: Arial; min-width: 180px;">
+                            <h4 style="margin: 0 0 8px 0; font-size: 13px;">Section Details</h4>
+                            <hr style="margin: 5px 0;">
+                            <table style="width: 100%; font-size: 11px;">
+                                <tr><td><b>Abstract ID:</b></td><td>${props.abstract_id}</td></tr>
+                                <tr><td><b>Survey:</b></td><td>${props.survey}</td></tr>
+                                <tr><td><b>Block:</b></td><td>${props.block}</td></tr>
+                            </table>
+                        </div>
+                    `)
+                    .addTo(map);
+            });
+
+            map.on('mouseenter', 'sections-fill', () => {
+                map.getCanvas().style.cursor = 'pointer';
+            });
+
+            map.on('mouseleave', 'sections-fill', () => {
+                map.getCanvas().style.cursor = '';
+            });
+
+            // Layer toggles
+            document.getElementById('toggle-sections').addEventListener('change', (e) => {
+                const visibility = e.target.checked ? 'visible' : 'none';
+                map.setLayoutProperty('sections-fill', 'visibility', visibility);
+                map.setLayoutProperty('sections-line', 'visibility', visibility);
+            });
+
+            document.getElementById('toggle-parcels').addEventListener('change', (e) => {
+                const visibility = e.target.checked ? 'visible' : 'none';
+                map.setLayoutProperty('parcels-fill', 'visibility', visibility);
+                map.setLayoutProperty('parcels-line', 'visibility', visibility);
+            });
+
+            document.getElementById('toggle-leases').addEventListener('change', (e) => {
+                const visibility = e.target.checked ? 'visible' : 'none';
+                map.setLayoutProperty('leases-circles', 'visibility', visibility);
+            });
+        });
+    </script>
+</body>
+</html>
